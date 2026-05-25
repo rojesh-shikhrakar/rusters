@@ -24,8 +24,8 @@ pub enum Subcommands {
     Watch,
     /// Verify all exercises or a specific one
     Verify {
-        /// Verify a specific exercise by name
-        #[arg(short, long)]
+        /// The name of the exercise to verify (verifies all if omitted)
+        #[arg(value_name = "EXERCISE")]
         exercise: Option<String>,
     },
     /// List all available exercises
@@ -34,5 +34,7 @@ pub enum Subcommands {
     Hint {
         /// The name of the exercise to show a hint for
         name: String,
-    }
+    },
+    /// Reset all exercise progress
+    Reset,
 }

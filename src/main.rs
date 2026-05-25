@@ -28,6 +28,15 @@ fn main() -> Result<()> {
         Subcommands::Hint { name } => {
             verify::hint(name)?;
         }
+        Subcommands::Reset => {
+            match std::fs::remove_file(".rusters_state.toml") {
+                Ok(_) => println!("Progress reset."),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    println!("No progress file found; nothing to reset.");
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
     }
 
     Ok(())

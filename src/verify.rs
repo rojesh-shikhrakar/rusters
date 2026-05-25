@@ -1,32 +1,17 @@
-use crate::config::{self, Course, Exercise};
+use crate::config::{self, Exercise};
 use crate::state::State;
 use anyhow::{Context, Result};
 use console::style;
-use std::path::{Path, PathBuf};
-
-fn find_config() -> Result<(PathBuf, Course)> {
-    // Try current directory then "exercises" directory
-    let potential_paths = vec![
-        PathBuf::from("info.toml"),
-        PathBuf::from("exercises/info.toml"),
-    ];
-
-    for path in potential_paths {
-        if path.exists() {
-            let course = config::load_config(&path)?;
-            return Ok((path, course));
-        }
-    }
-
-    anyhow::bail!("Could not find info.toml. Are you in the exercises directory?");
-}
+use std::path::Path;
 
 fn verify_exercise(config_file_path: &Path, exercise: &Exercise) -> Result<()> {
-    let exercise_path = config_file_path.parent().unwrap().join(&exercise.path);
+    let exercise_path = config_file_path
+        .parent()
+        .context("config path has no parent directory")?
+        .join(&exercise.path);
 
     println!("{} {}\n", style("Verifying").bold().green(), exercise.name);
 
-    // Create a temporary directory for output
     let temp_dir = tempfile::tempdir()?;
     let out_file = temp_dir.path().join(&exercise.name);
 
@@ -59,7 +44,6 @@ fn verify_exercise(config_file_path: &Path, exercise: &Exercise) -> Result<()> {
         anyhow::bail!("Compilation failed");
     }
 
-    // If it's a test, run the executable
     if exercise.mode == "test" {
         let status = std::process::Command::new(&out_file)
             .arg("--color")
@@ -82,23 +66,20 @@ fn verify_exercise(config_file_path: &Path, exercise: &Exercise) -> Result<()> {
         style("Successfully verified!").bold().green()
     );
 
-    // Update state
-    if let Ok(mut state) = State::load() {
-        if let Err(e) = state.mark_completed(&exercise.name) {
-            println!("Failed to save state: {}", e);
-        }
+    if let Ok(mut state) = State::load()
+        && let Err(e) = state.mark_completed(&exercise.name)
+    {
+        println!("Failed to save state: {}", e);
     }
 
     Ok(())
 }
 
 fn verify_all() -> Result<()> {
-    let (config_path, course) = find_config()?;
+    let (config_path, course) = config::find_config()?;
 
     for exercise in course.exercises {
-        if let Err(_) = verify_exercise(&config_path, &exercise) {
-            return Ok(()); // Stop on first failure
-        }
+        verify_exercise(&config_path, &exercise)?;
     }
     println!(
         "{} {}",
@@ -109,7 +90,7 @@ fn verify_all() -> Result<()> {
 }
 
 pub fn run(exercise_name: Option<String>) -> Result<()> {
-    let (config_path, course) = find_config()?;
+    let (config_path, course) = config::find_config()?;
 
     match exercise_name {
         Some(name) => {
@@ -126,7 +107,7 @@ pub fn run(exercise_name: Option<String>) -> Result<()> {
 }
 
 pub fn list() -> Result<()> {
-    let (_, course) = find_config()?;
+    let (_, course) = config::find_config()?;
     let state = State::load()?;
 
     println!(
@@ -136,19 +117,23 @@ pub fn list() -> Result<()> {
             .underlined()
     );
 
-    for exercise in course.exercises {
+    let mut completed = 0usize;
+    let total = course.exercises.len();
+    for exercise in &course.exercises {
         let status = if state.is_completed(&exercise.name) {
+            completed += 1;
             style("✓").green().bold()
         } else {
             style(" ").dim()
         };
         println!("[{}] {}", status, exercise.name);
     }
+    println!("\nProgress: {}/{}", completed, total);
     Ok(())
 }
 
 pub fn hint(name: String) -> Result<()> {
-    let (_, course) = find_config()?;
+    let (_, course) = config::find_config()?;
     let exercise = course
         .exercises
         .iter()

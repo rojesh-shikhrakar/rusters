@@ -1,63 +1,45 @@
 use crate::{config, verify};
-use anyhow::Result;
+use anyhow::{Context, Result};
+use console::Term;
 use notify::{RecursiveMode, Watcher};
-use std::path::PathBuf;
 use std::sync::mpsc::channel;
+use std::time::{Duration, Instant};
 
-fn find_config() -> Result<(PathBuf, config::Course)> {
-    // Similar to verify logic - logic duplication for now, could acturally export it from verify or config?
-    // Let's just lookup same paths
-    let potential_paths = vec![
-        PathBuf::from("info.toml"),
-        PathBuf::from("exercises/info.toml"),
-    ];
-
-    for path in potential_paths {
-        if path.exists() {
-            let course = config::load_config(&path)?;
-            return Ok((path, course));
-        }
-    }
-    anyhow::bail!("Could not find info.toml. Are you in the exercises directory?");
-}
+const DEBOUNCE_MS: u64 = 500;
 
 pub fn run() -> Result<()> {
-    let (config_path, _course) = find_config()?;
-    let exercise_dir = config_path.parent().unwrap();
+    let (config_path, _course) = config::find_config()?;
+    let exercise_dir = config_path
+        .parent()
+        .context("config path has no parent directory")?;
 
     println!("Watching {} for changes...", exercise_dir.display());
 
-    // Verify all initially
-    if let Err(_) = verify::run(None) {
+    if verify::run(None).is_err() {
         println!("Fix the errors to proceed!");
     }
 
     let (tx, rx) = channel();
-
-    // Automatically select the best implementation for your platform.
     let mut watcher = notify::recommended_watcher(tx)?;
-
-    // Watch the directory
     watcher.watch(exercise_dir, RecursiveMode::Recursive)?;
 
-    // Debounce logic could be added here, but for now simple loop
+    let term = Term::stdout();
+    let mut last_run = Instant::now() - Duration::from_millis(DEBOUNCE_MS + 1);
+
     for res in rx {
         match res {
             Ok(event) => {
-                match event.kind {
-                    notify::EventKind::Modify(_) => {
-                        // Simple debounce/filter could go here.
-                        // For now, re-run verify all or try to match file to exercise.
-                        // Simplest: clear screen and verify all.
-                        print!("{}[2J", 27 as char);
-                        if let Err(_) = verify::run(None) {
-                            println!("Fix the errors to proceed!");
-                        }
+                if let notify::EventKind::Modify(_) = event.kind
+                    && last_run.elapsed() >= Duration::from_millis(DEBOUNCE_MS)
+                {
+                    last_run = Instant::now();
+                    let _ = term.clear_screen();
+                    if verify::run(None).is_err() {
+                        println!("Fix the errors to proceed!");
                     }
-                    _ => {}
                 }
             }
-            Err(e) => println!("watch error: {:?}", e),
+            Err(e) => println!("watch error: {}", e),
         }
     }
 
